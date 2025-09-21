@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>99 Nights in the Forest - Full Version</title>
+<style>
+body { margin:0; overflow:hidden; background:#000; font-family:Arial; }
+canvas { display:block; }
+#hud { position:absolute; top:10px; left:10px; color:white; background:rgba(0,0,0,0.4); padding:5px 10px; border-radius:5px; z-index:1; }
+#inventory { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); display:flex; gap:5px; background:rgba(0,0,0,0.5); padding:10px; border-radius:5px; color:white; z-index:1; }
+.slot { width:60px; height:60px; border:2px solid white; display:flex; align-items:center; justify-content:center; font-size:12px; text-align:center; }
+.selected { border-color:yellow; }
+#toolDisplay { position:absolute; bottom:50px; left:50px; width:120px; transform:rotate(-20deg); z-index:1; }
+</style>
+</head>
+<body>
+<div id="hud">HP: <span id="hp">100</span> | Night: <span id="night">1</span></div>
+<div id="inventory"></div>
+<img id="toolDisplay" src="https://i.imgur.com/placeholderAxe.png">
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script>
+// ==================== Scene Setup ====================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lighting
+const sun = new THREE.DirectionalLight(0xffffff,2); sun.position.set(50,100,50); scene.add(sun);
+const ambient = new THREE.AmbientLight(0x404040,1); scene.add(ambient);
+
+// Terrain
+const terrain = new THREE.Mesh(new THREE.PlaneGeometry(200,200), new THREE.MeshLambertMaterial({color:0x228B22}));
+terrain.rotation.x = -Math.PI/2; scene.add(terrain);
+
+// ==================== Player & Camera ====================
+const player = new THREE.Object3D();
+player.position.set(0,1.8,0);
+scene.add(player);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight,0.1,500);
+camera.position.set(0,0,0);
+player.add(camera);
+
+// Rotation state
+let pitch=0, yaw=0;
+let isMouseLocked=false;
+document.addEventListener('click',()=>{ if(!isMouseLocked){ renderer.domElement.requestPointerLock(); isMouseLocked=true; }});
+document.addEventListener('mousemove', e=>{
+  if(isMouseLocked){
+    yaw -= e.movementX*0.002;
+    pitch -= e.movementY*0.002;
+    pitch = Math.max(Math.min(pitch, Math.PI/2), -Math.PI/2);
+    player.rotation.y = yaw;
+    camera.rotation.x = pitch;
+  }
+});
+
+// ==================== Movement ====================
+let move={forward:false,backward:false,left:false,right:false};
+document.addEventListener('keydown', e=>{
+  if(e.code==='KeyW') move.forward=true;
+  if(e.code==='KeyS') move.backward=true;
+  if(e.code==='KeyA') move.left=true;
+  if(e.code==='KeyD') move.right=true;
+});
+document.addEventListener('keyup', e=>{
+  if(e.code==='KeyW') move.forward=false;
+  if(e.code==='KeyS') move.backward=false;
+  if(e.code==='KeyA') move.left=false;
+  if(e.code==='KeyD') move.right=false;
+});
+
+// Movement relative to camera
+function getForwardVector(){ const v=new THREE.Vector3(0,0,-1); v.applyAxisAngle(new THREE.Vector3(0,1,0), player.rotation.y); return v; }
+function getRightVector(){ const v=new THREE.Vector3(1,0,0); v.applyAxisAngle(new THREE.Vector3(0,1,0), player.rotation.y); return v; }
+
+// ==================== Inventory & Tool UI ====================
+player.hp=100;
+player.inventory=["Old Axe","Old Sack"];
+player.current=0;
+player.speed=0.2;
+
+const inventoryDiv=document.getElementById('inventory');
+function updateInventory(){
+  inventoryDiv.innerHTML='';
+  player.inventory.forEach((item,i)=>{
+    const slot=document.createElement('div');
+    slot.classList.add('slot');
+    if(i===player.current) slot.classList.add('selected');
+    slot.innerText=item;
+    inventoryDiv.appendChild(slot);
+  });
+}
+updateInventory();
+
+const tools = [
+  {name:"Old Axe", img:"https://i.imgur.com/placeholderAxe.png"},
+  {name:"Old Sack", img:"https://i.imgur.com/placeholderSack.png"}
+];
+const toolDisplay=document.getElementById('toolDisplay');
+toolDisplay.src=tools[player.current].img;
+
+document.addEventListener('keydown', e=>{
+  if(e.key==='1') player.current=0;
+  if(e.key==='2') player.current=1;
+  toolDisplay.src=tools[player.current].img;
+  updateInventory();
+});
+
+// ==================== Simple Trees & Pillar ====================
+function addTree(x,z){
+  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.5,4,6), new THREE.MeshLambertMaterial({color:0x8B4513}));
+  trunk.position.set(x,2,z); scene.add(trunk);
+  const leaves=new THREE.Mesh(new THREE.ConeGeometry(2,3,8), new THREE.MeshLambertMaterial({color:0x006400}));
+  leaves.position.set(x,5.5,z); scene.add(leaves);
+}
+for(let i=0;i<25;i++){ addTree((Math.random()-0.5)*50,(Math.random()-0.5)*50); }
+
+// A black pillar for camera testing
+const pillar=new THREE.Mesh(new THREE.CylinderGeometry(1,1,10,16), new THREE.MeshLambertMaterial({color:0x000000}));
+pillar.position.set(0,5,-5); scene.add(pillar);
+
+// ==================== HUD & Day/Night ====================
+const hpDisplay=document.getElementById('hp');
+const nightDisplay=document.getElementById('night');
+let night=1; const clock=new THREE.Clock();
+function updateLighting(){
+  let t=clock.getElapsedTime()%60; 
+  let intensity=Math.sin(t/60*Math.PI*2)*0.5+0.5;
+  sun.intensity=intensity+0.5;
+  scene.background=new THREE.Color(0x87ceeb).lerp(new THREE.Color(0x000022), 1-intensity);
+}
+  
+// ==================== Animation Loop ====================
+function animate(){
+  requestAnimationFrame(animate);
+
+  const forward=getForwardVector();
+  const right=getRightVector();
+  if(move.forward) player.position.add(forward.clone().multiplyScalar(player.speed));
+  if(move.backward) player.position.add(forward.clone().multiplyScalar(-player.speed));
+  if(move.left) player.position.add(right.clone().multiplyScalar(-player.speed));
+  if(move.right) player.position.add(right.clone().multiplyScalar(player.speed));
+
+  hpDisplay.innerText=Math.max(0,Math.floor(player.hp));
+  nightDisplay.innerText=night;
+
+  updateLighting();
+  renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>
